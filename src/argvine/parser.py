@@ -4,6 +4,10 @@
 class OptionError(Exception):
     """An option that cannot be defined, or a command line that cannot be read."""
 
+    def __init__(self, message, suggestion=None):
+        super().__init__(message)
+        self.suggestion = suggestion
+
 
 class Option:
     """One option. A flag is on or off; a value option takes one argument."""
@@ -38,6 +42,42 @@ class Option:
         return text
 
 
+def _edit_distance(a, b):
+    """Levenshtein distance between strings *a* and *b*."""
+    m, n = len(a), len(b)
+    dp = list(range(n + 1))
+    for i in range(1, m + 1):
+        prev = dp[0]
+        dp[0] = i
+        for j in range(1, n + 1):
+            temp = dp[j]
+            if a[i - 1] == b[j - 1]:
+                dp[j] = prev
+            else:
+                dp[j] = 1 + min(prev, dp[j], dp[j - 1])
+            prev = temp
+    return dp[n]
+
+
+def closest(name, names):
+    """Return the entry of *names* with the smallest edit distance to *name*.
+
+    An entry is close when its distance is at most 2 and also less than the
+    length of *name*.  When several entries share the smallest distance the
+    one that comes first in *names* is returned.  Returns ``None`` when no
+    entry is close.
+    """
+    best = None
+    best_dist = None
+    for candidate in names:
+        d = _edit_distance(name, candidate)
+        if d <= 2 and d < len(name):
+            if best_dist is None or d < best_dist:
+                best = candidate
+                best_dist = d
+    return best
+
+
 class Parser:
     """A set of options, and the code that reads a command line against them."""
 
@@ -61,6 +101,13 @@ class Parser:
         for option in self.options:
             if option.name == name:
                 return option
+        option_names = [opt.name for opt in self.options]
+        near = closest(name, option_names)
+        if near is not None:
+            raise OptionError(
+                "unknown option: --%s (did you mean --%s?)" % (name, near),
+                "--" + near,
+            )
         raise OptionError("unknown option: --%s" % name)
 
     def find_short(self, letter):
